@@ -1,6 +1,6 @@
 const r=require('express').Router();
 const mongoose=require('mongoose');
-const { normalizeOrderItems, calculatePayoutAmount }=require('../utils/marketplacePolicy');
+const { normalizeOrderItems, calculatePayoutAmount, getReturnQueryForRole }=require('../utils/marketplacePolicy');
 const { buildRefundSettlement }=require('../utils/refundPolicy');
 const Product=require('../models/Product'), Order=require('../models/Order'),
       User=require('../models/User'), Payout=require('../models/Payout'),
@@ -237,7 +237,8 @@ r.post('/returns',protect,async(req,res)=>{ const o=await Order.findById(req.bod
   const rt=await Return.create({orderId:o._id,trackingId:o.trackingId,buyerId:o.buyerId,sellerId:o.sellerId,reason:req.body.reason});
   if(o.sellerId) notify(o.sellerId,'\u21A9\uFE0F Return requested',o.trackingId+' \u2014 '+req.body.reason);
   res.json({msg:'Return request submitted!',rt}); });
-r.get('/returns',protect,async(req,res)=>{ const q=req.user.role==='buyer'?{buyerId:req.user.id}:req.user.role==='seller'?{sellerId:req.user.id}:{};
+r.get('/returns',protect,async(req,res)=>{ const q=getReturnQueryForRole(req.user.role,req.user.id);
+  if(!q) return res.status(403).json({msg:'Access denied'});
   res.json(await Return.find(q).sort({createdAt:-1}).limit(100)); });
 r.patch('/returns/:id',protect,allow('seller','admin'),async(req,res)=>{ const rt=await Return.findById(req.params.id); if(!rt) return res.status(404).json({msg:'Not found'});
   if(req.user.role==='seller'&&String(rt.sellerId)!==req.user.id) return res.status(403).json({msg:'Not your return'});

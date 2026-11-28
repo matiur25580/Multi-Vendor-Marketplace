@@ -3,6 +3,13 @@ function publicRegistrationAllowed(role) {
   return !role || role === 'buyer';
 }
 
+function getReturnQueryForRole(role, userId) {
+  if (role === 'buyer') return { buyerId: userId };
+  if (role === 'seller') return { sellerId: userId };
+  if (role === 'admin') return {};
+  return null;
+}
+
 function normalizeOrderItems(requestedItems, products) {
   if (!Array.isArray(requestedItems) || requestedItems.length === 0 || requestedItems.length > 50) {
     throw new Error('Cart must contain between 1 and 50 items.');
@@ -60,4 +67,4 @@ function calculatePayoutAmount(orders) {
   return +net.toFixed(2);
 }
 
-module.exports = { publicRegistrationAllowed, normalizeOrderItems, calculatePayoutAmount };
+module.exports = { publicRegistrationAllowed, normalizeOrderItems, calculatePayoutAmount, getReturnQueryForRole };
