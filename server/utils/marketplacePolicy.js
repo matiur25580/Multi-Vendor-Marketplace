@@ -3,6 +3,10 @@ function publicRegistrationAllowed(role) {
   return !role || role === 'buyer';
 }
 
+function canAccessSellerResource(role, userId, resourceOwnerId) {
+  return role === 'admin' || (role === 'seller' && String(userId) === String(resourceOwnerId));
+}
+
 function getReturnQueryForRole(role, userId) {
   if (role === 'buyer') return { buyerId: userId };
   if (role === 'seller') return { sellerId: userId };
@@ -67,4 +71,4 @@ function calculatePayoutAmount(orders) {
   return +net.toFixed(2);
 }
 
-module.exports = { publicRegistrationAllowed, normalizeOrderItems, calculatePayoutAmount, getReturnQueryForRole };
+module.exports = { publicRegistrationAllowed, canAccessSellerResource, normalizeOrderItems, calculatePayoutAmount, getReturnQueryForRole };
