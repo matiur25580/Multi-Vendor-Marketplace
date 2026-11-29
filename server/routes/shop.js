@@ -147,7 +147,7 @@ r.patch('/finance/refunds/:id',protect,allow('finance','admin'),async(req,res)=>
 // reviews
 r.get('/ratings',async(req,res)=>{ const rs=await Review.aggregate([{$group:{_id:'$productId',avg:{$avg:'$rating'},count:{$sum:1}}}]); const m={}; rs.forEach(x=>m[x._id]={avg:+x.avg.toFixed(1),count:x.count}); res.json(m); });
 r.get('/reviews/:productId',async(req,res)=>res.json(await Review.find({productId:req.params.productId}).sort({createdAt:-1}).limit(50)));
-r.post('/reviews',protect,async(req,res)=>{ const {productId,rating,comment}=req.body; const prod=await Product.findById(productId); if(!prod) return res.status(404).json({msg:'Product not found'});
+r.post('/reviews',protect,allow('buyer'),async(req,res)=>{ const {productId,rating,comment}=req.body; const prod=await Product.findById(productId); if(!prod) return res.status(404).json({msg:'Product not found'});
   const bought=await Order.findOne({buyerId:req.user.id,status:'delivered','items.name':prod.name});
   if(!bought) return res.status(400).json({msg:'You can review only after delivery'});
   const me=await User.findById(req.user.id);
@@ -230,7 +230,7 @@ r.patch('/products/:id/feature',protect,allow('admin'),async(req,res)=>{ const p
   if(!p) return res.status(404).json({msg:'Not found'}); p.featured=!p.featured; await p.save();
   res.json({msg:p.featured?'Marked as featured':'Removed from featured'}); });
 r.get('/wallet',protect,async(req,res)=>{ let w=await Wallet.findOne({userId:req.user.id}); if(!w) w={balance:0,txns:[]}; res.json(w); });
-r.post('/returns',protect,async(req,res)=>{ const o=await Order.findById(req.body.orderId);
+r.post('/returns',protect,allow('buyer'),async(req,res)=>{ const o=await Order.findById(req.body.orderId);
   if(!o||String(o.buyerId)!==req.user.id) return res.status(403).json({msg:'Not allowed'});
   if(o.status!=='delivered') return res.status(400).json({msg:'Only delivered orders can be returned'});
   const ex=await Return.findOne({orderId:o._id}); if(ex) return res.status(400).json({msg:'Return already requested'});
@@ -248,17 +248,19 @@ r.patch('/returns/:id',protect,allow('seller','admin'),async(req,res)=>{ const r
   if(req.body.status==='approved'){ await Order.findByIdAndUpdate(rt.orderId,{refundStatus:'pending'}); notify(rt.buyerId,'\u21A9\uFE0F Return approved','Refund for '+rt.trackingId+' will be processed'); }
   else notify(rt.buyerId,'\u21A9\uFE0F Return update','Return for '+rt.trackingId+': '+req.body.status);
   res.json({msg:'Return '+req.body.status}); });
-r.get('/kyc',protect,async(req,res)=>{ res.json(await KYC.findOne({userId:req.user.id})||{}); });
-r.post('/kyc',protect,async(req,res)=>{ const k=await KYC.findOneAndUpdate({userId:req.user.id},
+r.get('/kyc',protect,allow('seller','admin'),async(req,res)=>{ res.json(await KYC.findOne({userId:req.user.id})||{}); });
+r.post('/kyc',protect,allow('seller'),async(req,res)=>{ const k=await KYC.findOneAndUpdate({userId:req.user.id},
   {userId:req.user.id,shopName:req.body.shopName,shopDesc:req.body.shopDesc,kycStatus:'pending'},{upsert:true,new:true});
   res.json({msg:'Shop submitted for verification!',k}); });
 r.get('/admin/kyc',protect,allow('admin'),async(req,res)=>{ res.json(await KYC.find().sort({createdAt:-1}).limit(100)); });
-r.patch('/admin/kyc/:id',protect,allow('admin'),async(req,res)=>{ const k=await KYC.findByIdAndUpdate(req.params.id,{kycStatus:req.body.status},{new:true});
+r.patch('/admin/kyc/:id',protect,allow('admin'),async(req,res)=>{ if(!['verified','rejected'].includes(req.body.status)) return res.status(400).json({msg:'KYC status must be verified or rejected.'});
+  const k=await KYC.findByIdAndUpdate(req.params.id,{kycStatus:req.body.status},{new:true,runValidators:true});
+  if(!k) return res.status(404).json({msg:'KYC record not found.'});
   notify(k.userId,req.body.status==='verified'?'\u2705 Shop verified!':'\u274C KYC update','Your shop KYC status: '+req.body.status);
   res.json({msg:'KYC '+req.body.status}); });
 r.get('/seller-badges',async(req,res)=>{ const ks=await KYC.find({kycStatus:'verified'}).select('userId');
   const m={}; ks.forEach(k=>m[String(k.userId)]='verified'); res.json(m); });
-r.get('/sellers/:id',async(req,res)=>{ const seller=await User.findById(req.params.id).select('fullName email createdAt');
+r.get('/sellers/:id',async(req,res)=>{ const seller=await User.findById(req.params.id).select('fullName createdAt');
   if(!seller) return res.status(404).json({msg:'Not found'});
   const products=await Product.find({sellerId:req.params.id});
   const revs=await Review.find({productId:{$in:products.map(p=>p._id)}});
