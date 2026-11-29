@@ -21,7 +21,7 @@ r.put('/products/:id',protect,allow('seller','admin'),async(req,res)=>{ const p=
   delete updates.__v;
   Object.assign(p,updates); await p.save(); res.json({msg:'Product updated successfully!',p}); });
 r.delete('/products/:id',protect,allow('seller','admin'),async(req,res)=>{ const p=await Product.findById(req.params.id); if(!p) return res.status(404).json({msg:'Not found'});
-  if(req.user.role==='seller'&&String(p.sellerId)!==req.user.id) return res.status(403).json({msg:'Not your product'});
+  if(!canAccessSellerResource(req.user.role,req.user.id,p.sellerId)) return res.status(403).json({msg:'Not your product'});
   await p.deleteOne(); res.json({msg:'Product deleted successfully!'}); });
 // orders
 r.post('/orders',protect,allow('buyer'),async(req,res)=>{
@@ -170,7 +170,7 @@ r.patch('/coupons/:id/toggle',protect,allow('seller','admin'),async(req,res)=>{ 
   if(!canAccessSellerResource(req.user.role,req.user.id,c.sellerId)) return res.status(403).json({msg:'Not allowed'});
   c.active=!c.active; await c.save(); res.json({msg:'Coupon '+(c.active?'activated':'deactivated')}); });
 r.delete('/coupons/:id',protect,allow('seller','admin'),async(req,res)=>{ const c=await Coupon.findById(req.params.id); if(!c) return res.status(404).json({msg:'Not found'});
-  if(req.user.role==='seller'&&String(c.sellerId)!==req.user.id) return res.status(403).json({msg:'Not allowed'});
+  if(!canAccessSellerResource(req.user.role,req.user.id,c.sellerId)) return res.status(403).json({msg:'Not allowed'});
   await c.deleteOne(); res.json({msg:'Coupon deleted'}); });
 // admin
 r.get('/admin/stats',protect,allow('admin'),async(req,res)=>{ const [users,products,orders,reviews,coupons]=await Promise.all([User.find().select('-password'),Product.find(),Order.find(),Review.find(),Coupon.find()]);
@@ -188,7 +188,7 @@ r.get('/seed',protect,allow('admin'),async(req,res)=>{ if(await Product.countDoc
 r.get('/notifications',protect,async(req,res)=>{ try{ res.json(await Notification.find({userId:req.user.id}).sort({createdAt:-1}).limit(30)); }catch(e){ res.status(500).json({msg:'Server error'}); } });
 r.patch('/notifications/read-all',protect,async(req,res)=>{ await Notification.updateMany({userId:req.user.id},{read:true}); res.json({msg:'ok'}); });
 r.post('/deals',protect,allow('seller','admin'),async(req,res)=>{ const p=await Product.findById(req.body.productId); if(!p) return res.status(404).json({msg:'Product not found'});
-  if(req.user.role==='seller'&&String(p.sellerId)!==req.user.id) return res.status(403).json({msg:'Not your product'});
+  if(!canAccessSellerResource(req.user.role,req.user.id,p.sellerId)) return res.status(403).json({msg:'Not your product'});
   const percent=+req.body.percent||0; const dealPrice=+(p.price*(1-percent/100)).toFixed(2);
   const d=await Deal.create({productId:p._id,productName:p.name,sellerId:p.sellerId||req.user.id,percent,dealPrice,endsAt:req.body.endsAt});
   try{ const _w=await Wishlist.find({productId:p._id}).select('userId');
