@@ -10,7 +10,6 @@ const Otp = require('../models/Otp');
 const sendEmail = require('../utils/sendEmail');
 const r = express.Router();
 
-const OTP_TTL_MS = 5 * 60 * 1000;
 const genericRecoveryMessage = 'If an eligible account exists, instructions will be sent to its registered email address.';
 const otpHtml = otp => `<div style="font-family:sans-serif"><h2>Marketplace Verification</h2><p>Your 6-digit OTP (valid 5 minutes):</p><h1 style="letter-spacing:8px">${otp}</h1></div>`;
 
