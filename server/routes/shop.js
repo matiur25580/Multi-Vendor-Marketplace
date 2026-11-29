@@ -1,6 +1,6 @@
 const r=require('express').Router();
 const mongoose=require('mongoose');
-const { normalizeOrderItems, calculatePayoutAmount, getReturnQueryForRole }=require('../utils/marketplacePolicy');
+const { normalizeOrderItems, calculatePayoutAmount, getReturnQueryForRole, canAccessSellerResource }=require('../utils/marketplacePolicy');
 const { buildRefundSettlement }=require('../utils/refundPolicy');
 const Product=require('../models/Product'), Order=require('../models/Order'),
       User=require('../models/User'), Payout=require('../models/Payout'),
@@ -14,7 +14,7 @@ r.get('/products',async(req,res)=>res.json(await Product.find().sort({createdAt:
 r.get('/products/mine',protect,allow('seller','admin'),async(req,res)=>{ const q=req.user.role==='admin'?{}:{sellerId:req.user.id}; res.json(await Product.find(q).sort({createdAt:-1})); });
 r.post('/products',protect,allow('seller','admin'),async(req,res)=>{ const p=await Product.create({...req.body,sellerId:req.user.id}); res.json({msg:'Product added successfully!',p}); });
 r.put('/products/:id',protect,allow('seller','admin'),async(req,res)=>{ const p=await Product.findById(req.params.id); if(!p) return res.status(404).json({msg:'Not found'});
-  if(req.user.role==='seller'&&String(p.sellerId)!==req.user.id) return res.status(403).json({msg:'Not your product'});
+  if(!canAccessSellerResource(req.user.role,req.user.id,p.sellerId)) return res.status(403).json({msg:'Not your product'});
   const updates={...req.body};
   delete updates.sellerId;
   delete updates._id;
@@ -167,7 +167,7 @@ r.get('/coupons/mine',protect,allow('seller','admin'),async(req,res)=>{ const q=
 r.get('/coupons/active',async(req,res)=>res.json(await Coupon.find({active:true}).select('code percent minOrder sellerId')));
 r.get('/coupons/all/list',protect,allow('admin'),async(req,res)=>res.json(await Coupon.find().sort({createdAt:-1})));
 r.patch('/coupons/:id/toggle',protect,allow('seller','admin'),async(req,res)=>{ const c=await Coupon.findById(req.params.id); if(!c) return res.status(404).json({msg:'Not found'});
-  if(req.user.role==='seller'&&String(c.sellerId)!==req.user.id) return res.status(403).json({msg:'Not allowed'});
+  if(!canAccessSellerResource(req.user.role,req.user.id,c.sellerId)) return res.status(403).json({msg:'Not allowed'});
   c.active=!c.active; await c.save(); res.json({msg:'Coupon '+(c.active?'activated':'deactivated')}); });
 r.delete('/coupons/:id',protect,allow('seller','admin'),async(req,res)=>{ const c=await Coupon.findById(req.params.id); if(!c) return res.status(404).json({msg:'Not found'});
   if(req.user.role==='seller'&&String(c.sellerId)!==req.user.id) return res.status(403).json({msg:'Not allowed'});
@@ -197,7 +197,7 @@ r.post('/deals',protect,allow('seller','admin'),async(req,res)=>{ const p=await 
 r.get('/deals/active',async(req,res)=>{ res.json(await Deal.find({active:true,endsAt:{$gt:new Date()}}).sort({endsAt:1}).limit(20)); });
 r.get('/deals/mine',protect,allow('seller','admin'),async(req,res)=>{ const q=req.user.role==='admin'?{}:{sellerId:req.user.id}; res.json(await Deal.find(q).sort({createdAt:-1})); });
 r.delete('/deals/:id',protect,allow('seller','admin'),async(req,res)=>{ const d=await Deal.findById(req.params.id); if(!d) return res.status(404).json({msg:'Not found'});
-  if(req.user.role==='seller'&&String(d.sellerId)!==req.user.id) return res.status(403).json({msg:'Not allowed'});
+  if(!canAccessSellerResource(req.user.role,req.user.id,d.sellerId)) return res.status(403).json({msg:'Not allowed'});
   await d.deleteOne(); res.json({msg:'Deal deleted'}); });
 r.get('/announcements/active',async(req,res)=>{ res.json(await Announcement.find({active:true}).sort({createdAt:-1}).limit(3)); });
 r.get('/announcements/all',protect,allow('admin'),async(req,res)=>{ res.json(await Announcement.find().sort({createdAt:-1})); });
@@ -241,7 +241,7 @@ r.get('/returns',protect,async(req,res)=>{ const q=getReturnQueryForRole(req.use
   if(!q) return res.status(403).json({msg:'Access denied'});
   res.json(await Return.find(q).sort({createdAt:-1}).limit(100)); });
 r.patch('/returns/:id',protect,allow('seller','admin'),async(req,res)=>{ const rt=await Return.findById(req.params.id); if(!rt) return res.status(404).json({msg:'Not found'});
-  if(req.user.role==='seller'&&String(rt.sellerId)!==req.user.id) return res.status(403).json({msg:'Not your return'});
+  if(!canAccessSellerResource(req.user.role,req.user.id,rt.sellerId)) return res.status(403).json({msg:'Not your return'});
   const allowedStatuses=['pending','approved','rejected','completed'];
   if(!allowedStatuses.includes(req.body.status)) return res.status(400).json({msg:'Invalid return status'});
   rt.status=req.body.status; await rt.save();
