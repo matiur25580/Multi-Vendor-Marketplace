@@ -6,6 +6,25 @@ const jwt = require('jsonwebtoken');
 process.env.JWT_SECRET = 'marketplace-security-integration-test-secret-32';
 
 const Product = require('../models/Product');
+const User = require('../models/User');
+const originalFindById = User.findById;
+const tokenRoles = new Map();
+const currentRoles = new Map();
+const blockedIds = new Set();
+const deletedIds = new Set();
+
+User.findById = id => ({
+  select: async () => {
+    const key = String(id);
+    if (deletedIds.has(key)) return null;
+    return {
+      _id: key,
+      role: currentRoles.get(key) || tokenRoles.get(key),
+      isBlocked: blockedIds.has(key),
+      isVerified: true
+    };
+  }
+});
 const shopRouter = require('../routes/shop');
 
 const app = express();
@@ -25,9 +44,11 @@ test.before(async () => {
 
 test.after(async () => {
   if (server) await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  User.findById = originalFindById;
 });
 
 function token(id, role) {
+  tokenRoles.set(String(id), role);
   return jwt.sign({ id, role }, process.env.JWT_SECRET, { expiresIn: '2m' });
 }
 
@@ -72,4 +93,35 @@ test('seller and buyer tokens cannot invoke finance payout or refund operations'
     });
     assert.equal(response.status, 403, `${role} must not invoke payout operations`);
   }
+});
+
+
+test('blocked accounts lose access immediately even while an old JWT is unexpired', async () => {
+  const id = 'blocked-seller';
+  blockedIds.add(id);
+  const response = await fetch(baseUrl + '/api/shop/products/mine', {
+    headers: { Authorization: 'Bearer ' + token(id, 'seller') }
+  });
+  assert.equal(response.status, 403);
+  blockedIds.delete(id);
+});
+
+test('a role change invalidates a token carrying the previous role', async () => {
+  const id = 'role-changed-account';
+  currentRoles.set(id, 'buyer');
+  const response = await fetch(baseUrl + '/api/shop/products/mine', {
+    headers: { Authorization: 'Bearer ' + token(id, 'seller') }
+  });
+  assert.equal(response.status, 401);
+  currentRoles.delete(id);
+});
+
+test('deleted accounts cannot continue using previously issued JWTs', async () => {
+  const id = 'deleted-account';
+  deletedIds.add(id);
+  const response = await fetch(baseUrl + '/api/shop/orders', {
+    headers: { Authorization: 'Bearer ' + token(id, 'buyer') }
+  });
+  assert.equal(response.status, 401);
+  deletedIds.delete(id);
 });

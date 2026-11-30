@@ -130,12 +130,12 @@ npm run dev
 
 ## Engineering status and production gaps
 
-The active Express entry point now uses a comma-separated `CLIENT_URL` allowlist for CORS, rejects unconfigured browser origins, applies baseline security response headers, limits JSON request bodies to 1 MB, returns consistent 404/error responses, and fails fast when `MONGO_URI` is missing or the database connection fails. The backend package no longer advertises a placeholder test command; automated tests still need to be implemented. Before production use:
+The active Express entry point uses a comma-separated `CLIENT_URL` allowlist for CORS, rejects unconfigured browser origins, applies baseline security response headers, limits JSON request bodies to 1 MB, returns consistent 404/error responses, and fails fast when `MONGO_URI` is missing or the database connection fails. Protected requests re-check the current MongoDB account state and role, so blocked, unverified, deleted, or role-changed accounts cannot continue using an old JWT. CI runs the Node.js test runner against OTP security, persistent authentication rate limits, role and ownership policies, return access, order/refund rules, and shop-route integration behavior. Before production use:
 
 - Restrict CORS to explicit frontend origins and add appropriate security headers.
 - Verify server-side authorization and seller/buyer ownership for every sensitive operation.
-- Add rate limiting, request validation, secure upload controls and structured error handling.
-- Add automated unit, integration and end-to-end tests.
+- Extend request validation, secure upload controls, and route-level integration coverage to every sensitive workflow.
+- Add browser end-to-end tests and a real MongoDB integration environment; current CI tests do not prove deployment or payment-provider behavior.
 - Integrate a real payment provider only with idempotent payment, refund, webhook-signature and reconciliation controls.
 - Add audit coverage, operational monitoring and documented backup/restore procedures.
 
