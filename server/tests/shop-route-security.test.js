@@ -73,3 +73,10 @@ test('seller-only KYC and buyer-only review/return operations have explicit role
   assert.deepEqual(route('post', '/reviews')[1].allowedRoles, ['buyer']);
   assert.deepEqual(route('post', '/returns')[1].allowedRoles, ['buyer']);
 });
+
+
+test('logistics shipment claim and order mutation are restricted to logistics; assignment administration is admin-only', () => {
+  assert.deepEqual(route('post', '/orders/:id/claim')[1].allowedRoles, ['logistics']);
+  assert.deepEqual(route('patch', '/orders/:id/logistics-assignment')[1].allowedRoles, ['admin']);
+  assert.deepEqual(route('patch', '/orders/:id')[1].allowedRoles, ['logistics', 'admin', 'seller']);
+});
