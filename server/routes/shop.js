@@ -52,25 +52,63 @@ r.patch('/orders/:id',protect,allow('logistics','admin','seller'),async(req,res)
   const o=await Order.findById(req.params.id);
   if(!o) return res.status(404).json({msg:'Order not found'});
   if(req.user.role==='seller'&&String(o.sellerId)!==req.user.id) return res.status(403).json({msg:'Not your order'});
+  if(req.user.role==='logistics'&&String(o.logisticsId||'')!==req.user.id) {
+    return res.status(403).json({msg:'This shipment is not assigned to your logistics account.'});
+  }
   const { isOrderStatusAllowed }=require('../utils/orderStatusPolicy');
   if(!isOrderStatusAllowed(req.user.role,req.body.status)) {
     return res.status(403).json({msg:'Your role cannot set this order status.'});
   }
   const u={status:req.body.status};
   if(typeof req.body.deliveryNote==='string') u.deliveryNote=req.body.deliveryNote.slice(0,500);
-  const updated=await Order.findOneAndUpdate(
-    {_id:o._id,status:o.status},
-    {$set:u},
+  const filter={_id:o._id,status:o.status};
+  if(req.user.role==='seller') filter.sellerId=req.user.id;
+  if(req.user.role==='logistics') filter.logisticsId=req.user.id;
+  const updated=await Order.findOneAndUpdate(filter,{$set:u},{new:true,runValidators:true});
+  if(!updated) return res.status(409).json({msg:'Order status or assignment changed concurrently. Refresh and try again.'});
+  res.json({msg:'Order status updated to '+updated.status,o:updated}); });
+r.post('/orders/:id/claim',protect,allow('logistics'),async(req,res)=>{
+  const claimed=await Order.findOneAndUpdate(
+    {_id:req.params.id,status:{$in:['placed','shipped']},$or:[{logisticsId:null},{logisticsId:{$exists:false}}]},
+    {$set:{logisticsId:req.user.id}},
     {new:true,runValidators:true}
   );
-  if(!updated) return res.status(409).json({msg:'Order status changed concurrently. Refresh and try again.'});
-  res.json({msg:'Order status updated to '+updated.status,o:updated}); });
+  if(claimed) return res.json({msg:'Shipment assigned to your logistics account.',o:claimed});
+  const existing=await Order.findById(req.params.id);
+  if(!existing) return res.status(404).json({msg:'Order not found'});
+  return res.status(409).json({msg:'Shipment is already assigned or is no longer available.'});
+});
+r.patch('/orders/:id/logistics-assignment',protect,allow('admin'),async(req,res)=>{
+  if(!Object.prototype.hasOwnProperty.call(req.body,'logisticsId')) {
+    return res.status(400).json({msg:'Provide logisticsId or null to unassign the shipment.'});
+  }
+  const logisticsId=req.body.logisticsId;
+  if(logisticsId!==null) {
+    if(!mongoose.isValidObjectId(logisticsId)) return res.status(400).json({msg:'A valid logisticsId or null is required.'});
+    const logisticsUser=await User.findOne({_id:logisticsId,role:'logistics',isBlocked:false,isVerified:true}).select('_id');
+    if(!logisticsUser) return res.status(404).json({msg:'Active, verified logistics account not found.'});
+  }
+  const update=logisticsId===null?{$unset:{logisticsId:1}}:{$set:{logisticsId}};
+  const updated=await Order.findOneAndUpdate(
+    {_id:req.params.id,status:{$in:['placed','shipped']}},
+    update,
+    {new:true,runValidators:true}
+  );
+  if(updated) return res.json({msg:logisticsId===null?'Shipment unassigned.':'Shipment assigned successfully.',o:updated});
+  const existing=await Order.findById(req.params.id);
+  if(!existing) return res.status(404).json({msg:'Order not found'});
+  return res.status(409).json({msg:'Only placed or shipped orders can be assigned.'});
+});
 r.patch('/orders/:id/cancel',protect,async(req,res)=>{ const o=await Order.findById(req.params.id);
   if(!o||String(o.buyerId)!==req.user.id) return res.status(403).json({msg:'Not allowed'});
   if(o.status!=='placed') return res.status(400).json({msg:'Cannot cancel at this stage'});
   o.status='cancelled'; o.refundStatus='pending'; await o.save(); res.json({msg:'Order cancelled. Refund will be processed.'}); });
 // logistics
-r.get('/logistics/shipments',protect,allow('logistics','admin'),async(req,res)=>res.json(await Order.find({status:{$in:['placed','shipped']}}).populate('buyerId','fullName').sort({createdAt:-1}).limit(100)));
+r.get('/logistics/shipments',protect,allow('logistics','admin'),async(req,res)=>{
+  const query={status:{$in:['placed','shipped']}};
+  if(req.user.role==='logistics') query.$or=[{logisticsId:req.user.id},{logisticsId:null},{logisticsId:{$exists:false}}];
+  res.json(await Order.find(query).populate('buyerId','fullName').sort({createdAt:-1}).limit(100));
+});
 // finance
 r.get('/finance',protect,allow('finance','admin'),async(req,res)=>{ const os=await Order.find({status:{$ne:'cancelled'}}); res.json({gmv:os.reduce((s,o)=>s+o.total,0),commission:os.reduce((s,o)=>s+(o.commission||0),0),orders:os.length,fraud:os.filter(o=>o.fraudFlag).length,discount:os.reduce((s,o)=>s+(o.discount||0),0)}); });
 r.get('/finance/payouts',protect,allow('finance','admin'),async(req,res)=>{ const orders=await Order.find({status:'delivered'}).populate('sellerId','fullName email'); const map={};
