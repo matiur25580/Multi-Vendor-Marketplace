@@ -32,7 +32,9 @@ The hosted services may sleep or change configuration; availability is not guara
 
 ### Logistics partner
 
-- Review assigned deliveries and update shipment status.
+- View unassigned shipments and deliveries assigned to their account.
+- Atomically claim an available shipment, then update only shipments assigned to their account.
+- Receive administrator-managed assignment/reassignment for active, verified logistics accounts.
 - Coordinate delivery notes and warehouse handoffs.
 
 ### Finance
