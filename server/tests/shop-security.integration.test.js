@@ -203,11 +203,11 @@ test('a logistics user can atomically claim only an unassigned active shipment',
 test('an administrator can assign a shipment only to an active verified logistics account', async () => {
   let capturedFilter;
   let capturedUpdate;
-  User.findOne = () => ({ select: async () => ({ _id: 'verified-logistics' }) });
+  User.findOne = () => ({ select: async () => ({ _id: '64b000000000000000000001' }) });
   Order.findOneAndUpdate = async (filter, update) => {
     capturedFilter = filter;
     capturedUpdate = update;
-    return { _id: 'order-admin-assigned', logisticsId: 'verified-logistics', status: 'placed' };
+    return { _id: 'order-admin-assigned', logisticsId: '64b000000000000000000001', status: 'placed' };
   };
   const response = await fetch(baseUrl + '/api/shop/orders/order-admin-assigned/logistics-assignment', {
     method: 'PATCH',
@@ -215,9 +215,9 @@ test('an administrator can assign a shipment only to an active verified logistic
       'Content-Type': 'application/json',
       Authorization: 'Bearer ' + token('platform-admin', 'admin')
     },
-    body: JSON.stringify({ logisticsId: 'verified-logistics' })
+    body: JSON.stringify({ logisticsId: '64b000000000000000000001' })
   });
   assert.equal(response.status, 200);
   assert.deepEqual(capturedFilter.status, { $in: ['placed', 'shipped'] });
-  assert.equal(capturedUpdate.$set.logisticsId, 'verified-logistics');
+  assert.equal(capturedUpdate.$set.logisticsId, '64b000000000000000000001');
 });
