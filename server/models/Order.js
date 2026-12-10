@@ -1,7 +1,8 @@
 const mongoose=require('mongoose');
-module.exports=mongoose.model('Order',new mongoose.Schema({
+const orderSchema=new mongoose.Schema({
   buyerId:{type:mongoose.Schema.Types.ObjectId,ref:'User'},
   sellerId:{type:mongoose.Schema.Types.ObjectId,ref:'User'},
+  logisticsId:{type:mongoose.Schema.Types.ObjectId,ref:'User',default:null},
   items:[{name:String,price:Number,qty:Number}],
   total:Number, commission:Number,
   status:{type:String,enum:['placed','shipped','delivered','cancelled'],default:'placed'},
@@ -13,4 +14,6 @@ module.exports=mongoose.model('Order',new mongoose.Schema({
   refundSettledBy:{type:mongoose.Schema.Types.ObjectId,ref:'User',default:null},
   refundSettledAt:{type:Date,default:null},
   deliveryNote:String, refundStatus:{type:String,enum:['none','pending','done'],default:'none'}
-},{timestamps:true}));
+},{timestamps:true});
+orderSchema.index({logisticsId:1,status:1,createdAt:-1});
+module.exports=mongoose.model('Order',orderSchema);
