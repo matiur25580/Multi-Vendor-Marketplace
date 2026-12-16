@@ -60,7 +60,7 @@ async function createMarketplaceOrder({ buyerId, requestedItems, couponCode, mon
       [order] = await Order.create([{
         buyerId,
         sellerId: cart.sellerId,
-        items: cart.items.map(({ name, price, qty }) => ({ name, price, qty })),
+        items: cart.items.map(({ productId, name, price, qty }) => ({ productId, name, price, qty })),
         subtotal: cart.subtotal,
         discount,
         couponCode: appliedCode,
