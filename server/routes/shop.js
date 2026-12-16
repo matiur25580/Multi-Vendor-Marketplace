@@ -240,24 +240,51 @@ r.patch('/products/:id/feature',protect,allow('admin'),async(req,res)=>{ const p
   if(!p) return res.status(404).json({msg:'Not found'}); p.featured=!p.featured; await p.save();
   res.json({msg:p.featured?'Marked as featured':'Removed from featured'}); });
 r.get('/wallet',protect,async(req,res)=>{ let w=await Wallet.findOne({userId:req.user.id}); if(!w) w={balance:0,txns:[]}; res.json(w); });
-r.post('/returns',protect,allow('buyer'),async(req,res)=>{ const o=await Order.findById(req.body.orderId);
+r.post('/returns',protect,allow('buyer'),async(req,res)=>{
+  const orderId=String(req.body.orderId||'');
+  const reason=typeof req.body.reason==='string'?req.body.reason.trim():'';
+  if(!mongoose.isValidObjectId(orderId)) return res.status(400).json({msg:'A valid orderId is required.'});
+  if(reason.length<5||reason.length>500) return res.status(400).json({msg:'Return reason must be between 5 and 500 characters.'});
+  const o=await Order.findById(orderId);
   if(!o||String(o.buyerId)!==req.user.id) return res.status(403).json({msg:'Not allowed'});
   if(o.status!=='delivered') return res.status(400).json({msg:'Only delivered orders can be returned'});
-  const ex=await Return.findOne({orderId:o._id}); if(ex) return res.status(400).json({msg:'Return already requested'});
-  const rt=await Return.create({orderId:o._id,trackingId:o.trackingId,buyerId:o.buyerId,sellerId:o.sellerId,reason:req.body.reason});
-  if(o.sellerId) notify(o.sellerId,'\u21A9\uFE0F Return requested',o.trackingId+' \u2014 '+req.body.reason);
-  res.json({msg:'Return request submitted!',rt}); });
-r.get('/returns',protect,async(req,res)=>{ const q=getReturnQueryForRole(req.user.role,req.user.id);
+  const ex=await Return.findOne({orderId:o._id});
+  if(ex) return res.status(409).json({msg:'Return already requested'});
+  let rt;
+  try{
+    rt=await Return.create({orderId:o._id,trackingId:o.trackingId,buyerId:o.buyerId,sellerId:o.sellerId,reason});
+  }catch(error){
+    if(error&&error.code===11000) return res.status(409).json({msg:'Return already requested'});
+    throw error;
+  }
+  if(o.sellerId) notify(o.sellerId,'↩️ Return requested',o.trackingId+' — '+reason);
+  return res.status(201).json({msg:'Return request submitted!',rt});
+});
+r.get('/returns',protect,async(req,res)=>{
+  const q=getReturnQueryForRole(req.user.role,req.user.id);
   if(!q) return res.status(403).json({msg:'Access denied'});
-  res.json(await Return.find(q).sort({createdAt:-1}).limit(100)); });
-r.patch('/returns/:id',protect,allow('seller','admin'),async(req,res)=>{ const rt=await Return.findById(req.params.id); if(!rt) return res.status(404).json({msg:'Not found'});
+  res.json(await Return.find(q).sort({createdAt:-1}).limit(100));
+});
+r.patch('/returns/:id',protect,allow('seller','admin'),async(req,res)=>{
+  const rt=await Return.findById(req.params.id);
+  if(!rt) return res.status(404).json({msg:'Not found'});
   if(!canAccessSellerResource(req.user.role,req.user.id,rt.sellerId)) return res.status(403).json({msg:'Not your return'});
-  const allowedStatuses=['pending','approved','rejected','completed'];
-  if(!allowedStatuses.includes(req.body.status)) return res.status(400).json({msg:'Invalid return status'});
-  rt.status=req.body.status; await rt.save();
-  if(req.body.status==='approved'){ await Order.findByIdAndUpdate(rt.orderId,{refundStatus:'pending'}); notify(rt.buyerId,'\u21A9\uFE0F Return approved','Refund for '+rt.trackingId+' will be processed'); }
-  else notify(rt.buyerId,'\u21A9\uFE0F Return update','Return for '+rt.trackingId+': '+req.body.status);
-  res.json({msg:'Return '+req.body.status}); });
+  const { isReturnTransitionAllowed }=require('../utils/returnStatusPolicy');
+  if(!isReturnTransitionAllowed(rt.status,req.body.status)) return res.status(409).json({msg:'Invalid return status transition.'});
+  const updated=await Return.findOneAndUpdate(
+    {_id:rt._id,status:rt.status},
+    {$set:{status:req.body.status}},
+    {new:true,runValidators:true}
+  );
+  if(!updated) return res.status(409).json({msg:'Return status changed concurrently. Refresh and try again.'});
+  if(updated.status==='approved'){
+    await Order.findByIdAndUpdate(updated.orderId,{refundStatus:'pending'});
+    notify(updated.buyerId,'↩️ Return approved','Refund for '+updated.trackingId+' will be processed');
+  }else{
+    notify(updated.buyerId,'↩️ Return update','Return for '+updated.trackingId+': '+updated.status);
+  }
+  res.json({msg:'Return '+updated.status,rt:updated});
+});
 r.get('/kyc',protect,allow('seller','admin'),async(req,res)=>{ res.json(await KYC.findOne({userId:req.user.id})||{}); });
 r.post('/kyc',protect,allow('seller'),async(req,res)=>{ const k=await KYC.findOneAndUpdate({userId:req.user.id},
   {userId:req.user.id,shopName:req.body.shopName,shopDesc:req.body.shopDesc,kycStatus:'pending'},{upsert:true,new:true});
