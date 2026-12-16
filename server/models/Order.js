@@ -3,7 +3,7 @@ const orderSchema=new mongoose.Schema({
   buyerId:{type:mongoose.Schema.Types.ObjectId,ref:'User'},
   sellerId:{type:mongoose.Schema.Types.ObjectId,ref:'User'},
   logisticsId:{type:mongoose.Schema.Types.ObjectId,ref:'User',default:null},
-  items:[{name:String,price:Number,qty:Number}],
+  items:[{productId:{type:mongoose.Schema.Types.ObjectId,ref:'Product'},name:String,price:Number,qty:Number}],
   total:Number, commission:Number,
   status:{type:String,enum:['placed','shipped','delivered','cancelled'],default:'placed'},
   fraudFlag:{type:Boolean,default:false},

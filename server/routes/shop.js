@@ -7,6 +7,7 @@ const Product=require('../models/Product'), Order=require('../models/Order'),
       Review=require('../models/Review'), Coupon=require('../models/Coupon'), Notification=require('../models/Notification'), Deal=require('../models/Deal'), Announcement=require('../models/Announcement'), Wallet=require('../models/Wallet'), Return=require('../models/Return'), KYC=require('../models/KYC'), Config=require('../models/Config'), Referral=require('../models/Referral'), Wishlist=require('../models/Wishlist');
 const {protect,allow}=require('../middleware/auth');
 const { createMarketplaceOrder }=require('../utils/createMarketplaceOrder');
+const { cancelMarketplaceOrder }=require('../utils/cancelMarketplaceOrder');
 const notify=async(userId,title,body)=>{ if(!userId) return; try{ await Notification.create({userId,title,body}); }catch(e){} };
 const sendMail=require('../utils/email');
 const mail=async(uid,subject,html)=>{ try{ const u=await User.findById(uid).select('email fullName'); if(u&&u.email) await sendMail(u.email,subject,html.replace('{{name}}',u.fullName||'there')); }catch(e){} };
@@ -99,10 +100,15 @@ r.patch('/orders/:id/logistics-assignment',protect,allow('admin'),async(req,res)
   if(!existing) return res.status(404).json({msg:'Order not found'});
   return res.status(409).json({msg:'Only placed or shipped orders can be assigned.'});
 });
-r.patch('/orders/:id/cancel',protect,async(req,res)=>{ const o=await Order.findById(req.params.id);
-  if(!o||String(o.buyerId)!==req.user.id) return res.status(403).json({msg:'Not allowed'});
-  if(o.status!=='placed') return res.status(400).json({msg:'Cannot cancel at this stage'});
-  o.status='cancelled'; o.refundStatus='pending'; await o.save(); res.json({msg:'Order cancelled. Refund will be processed.'}); });
+r.patch('/orders/:id/cancel',protect,async(req,res)=>{
+  try{
+    const order=await cancelMarketplaceOrder({orderId:req.params.id,buyerId:req.user.id,mongoose,Order,Product});
+    return res.json({msg:'Order cancelled. Inventory restored and refund queued for processing.',o:order});
+  }catch(error){
+    const status=Number.isInteger(error.status)?error.status:(error.name==='ValidationError'?400:500);
+    return res.status(status).json({msg:status>=500?'Unable to cancel your order right now.':error.message});
+  }
+});
 // logistics
 r.get('/logistics/shipments',protect,allow('logistics','admin'),async(req,res)=>{
   const query={status:{$in:['placed','shipped']}};
